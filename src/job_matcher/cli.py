@@ -9,8 +9,6 @@ Usage:
 """
 
 import argparse
-import csv
-import os
 import sys
 import io
 from datetime import date
@@ -19,9 +17,11 @@ from typing import List
 
 from job_matcher.matcher import HybridJobMatcher
 from job_matcher.scraper import scrape_linkedin
+from job_matcher.utils import default_csv_name, save_results_csv
 
-# career-ops data directory (created on first use)
-CAREER_OPS_DATA = Path.home() / "Desktop" / "workspace" / "learning" / "data"
+# Default folder for the `pipeline` command's files (created on first use).
+# Override with --data-dir.
+DEFAULT_DATA_DIR = "output"
 
 
 def cmd_search(args: argparse.Namespace) -> None:
@@ -128,17 +128,13 @@ def cmd_search(args: argparse.Namespace) -> None:
     # Save CSV
     if all_results:
         if not output:
-            safe = keywords[0].replace(" ", "_")[:25]
-            output = f"output/matched_{safe}.csv"
+            output = default_csv_name(keywords[0])
 
         fieldnames = [
             "Query", "Score", "Coverage", "Domain", "Embedding",
             "Title", "Company", "Location", "Date Posted", "Link",
         ]
-        with open(output, "w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=fieldnames)
-            writer.writeheader()
-            writer.writerows(all_results)
+        save_results_csv(all_results, output, fieldnames)
 
         print("=" * 80)
         print(f"Saved {len(all_results)} matched jobs to: {output}")
@@ -147,7 +143,7 @@ def cmd_search(args: argparse.Namespace) -> None:
 
 
 def cmd_pipeline(args: argparse.Namespace) -> None:
-    """Scrape, rank, and write top results to career-ops pipeline.md."""
+    """Scrape, rank, and append the top results to a pipeline.md checklist."""
     if sys.platform == "win32":
         sys.stdout = io.TextIOWrapper(
             sys.stdout.buffer, encoding="utf-8", errors="replace"
@@ -225,7 +221,7 @@ def cmd_pipeline(args: argparse.Namespace) -> None:
     for i, j in enumerate(top_jobs, 1):
         print(f"{i:<3} {j['Score']:>6.3f}  {j['Title'][:49]:<50} {j['Company'][:25]}")
 
-    # Write to career-ops pipeline.md
+    # Write to pipeline.md in the data directory
     data_dir.mkdir(parents=True, exist_ok=True)
     pipeline_path = data_dir / "pipeline.md"
 
@@ -291,7 +287,6 @@ def cmd_pipeline(args: argparse.Namespace) -> None:
 
     print(f"\n{len(new_entries)} new jobs added to: {pipeline_path}")
     print(f"Scan history updated: {history_path}")
-    print(f"\nNext: run /career-ops to evaluate the top picks.")
 
 
 def cmd_demo(args: argparse.Namespace) -> None:
@@ -370,9 +365,9 @@ def main() -> None:
     )
     p_search.set_defaults(func=cmd_search)
 
-    # pipeline command — feeds top results into career-ops
+    # pipeline command — appends top results to a pipeline.md checklist
     p_pipe = sub.add_parser(
-        "pipeline", help="Scrape, rank, and feed top results into career-ops pipeline"
+        "pipeline", help="Scrape, rank, and append top results to <data-dir>/pipeline.md"
     )
     p_pipe.add_argument("keywords", nargs="+", help="Job title(s) to search")
     p_pipe.add_argument("--location", default="Germany")
@@ -381,8 +376,8 @@ def main() -> None:
     p_pipe.add_argument("--threshold", type=float, default=0.30)
     p_pipe.add_argument(
         "--data-dir",
-        default=str(CAREER_OPS_DATA),
-        help="career-ops data directory",
+        default=DEFAULT_DATA_DIR,
+        help="folder for pipeline.md and scan-history.tsv (default: %(default)s)",
     )
     p_pipe.add_argument(
         "--date-posted", choices=["24h", "week", "month"], default=None
